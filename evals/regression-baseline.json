@@ -1,0 +1,57 @@
+{
+  "_comment": "Known-good finding counts for scripts/, captured 2026-08-19 after the noscript, muted-video, title-attribute, lazy-load-scroll, and sparse-content-guard fixes. Run regression_check.py after any change to scripts/ to catch a silent behavior regression before it ships. 'strict' checks use a stable, unlikely-to-change reference page (a W3C demo) and compare against an exact count with a small tolerance. 'strict: false' checks are smoke tests only (valid JSON, no error) against a real, actively-maintained site whose content changes over time — don't pin an exact count there, or this file needs re-baselining every time that site's owner edits it.",
+  "checks": [
+    {
+      "name": "w3-bad-demo-heuristic",
+      "mode": "heuristic",
+      "url": "https://www.w3.org/WAI/demos/bad/before/home.html",
+      "strict": true,
+      "expected_count": 55,
+      "tolerance": 0,
+      "note": "Static W3C reference page, intentionally inaccessible, essentially never changes."
+    },
+    {
+      "name": "w3-bad-demo-automated",
+      "mode": "automated",
+      "url": "https://www.w3.org/WAI/demos/bad/before/home.html",
+      "wcag_tags": "wcag2a,wcag2aa,wcag21a,wcag21aa",
+      "strict": true,
+      "expected_count": 44,
+      "tolerance": 4,
+      "note": "Tolerance covers minor axe-core rule-set differences across versions, not script bugs."
+    },
+    {
+      "name": "rongilad-co-heuristic-smoke",
+      "mode": "heuristic",
+      "url": "https://rongilad.co",
+      "strict": false,
+      "note": "Actively maintained site — content changes as findings get fixed. Smoke test only: no error, valid JSON, script didn't crash."
+    },
+    {
+      "name": "rongilad-co-automated-smoke",
+      "mode": "automated",
+      "url": "https://rongilad.co",
+      "wcag_tags": "wcag2a,wcag2aa,wcag21a,wcag21aa",
+      "strict": false,
+      "expect_content_warning": false,
+      "note": "Same as above — smoke test only, plus confirms content_warning is absent for a normal, non-gated site."
+    },
+    {
+      "name": "excalidraw-heuristic-sparse-guard",
+      "mode": "heuristic",
+      "url": "https://excalidraw.com",
+      "strict": false,
+      "expect_content_warning": true,
+      "note": "Bare client-rendered React shell (raw HTML is <div id=\"root\"></div> plus a script tag) — heuristic mode should flag this as sparse, not report a small-but-plausible finding count as clean."
+    },
+    {
+      "name": "excalidraw-automated-renders-correctly",
+      "mode": "automated",
+      "url": "https://excalidraw.com",
+      "wcag_tags": "wcag2a,wcag2aa,wcag21a,wcag21aa",
+      "strict": false,
+      "expect_content_warning": false,
+      "note": "Same URL as above, opposite expectation — automated mode renders the real app in a browser, so it should NOT be flagged as sparse. Pairs with the heuristic check to guard both sides of the SPA blind spot."
+    }
+  ]
+}

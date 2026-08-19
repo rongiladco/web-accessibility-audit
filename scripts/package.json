@@ -1,0 +1,10 @@
+{
+  "name": "web-accessibility-audit-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Automated-mode dependencies for the web-accessibility-audit skill. Not published, not part of any deployed runtime.",
+  "dependencies": {
+    "playwright": "^1.47.0",
+    "@axe-core/playwright": "^4.10.0"
+  }
+}
