@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fast, no-LLM regression check for scripts/heuristic_audit.py and scripts/run_axe_audit.mjs.
+"""Fast, no-LLM regression check for heuristic_audit.py, run_axe_audit.mjs and interaction_checks.mjs.
 
 This exists because every real bug found in this skill so far (the noscript false
 positive, the muted-video false positive, the lazy-loaded-background false positive, the
@@ -19,6 +19,7 @@ import argparse
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
@@ -41,13 +42,24 @@ def run_automated(url: str, tags: str) -> dict:
     return json.loads(proc.stdout)
 
 
+def run_interaction(url: str) -> dict:
+    proc = subprocess.run(
+        ["node", str(SCRIPTS_DIR / "interaction_checks.mjs"), url],
+        capture_output=True, text=True, timeout=120,
+    )
+    return json.loads(proc.stdout)
+
+
 def check_one(check: dict) -> tuple[bool, str]:
     name = check["name"]
     mode = check["mode"]
-    url = check["url"]
+    # A path without a scheme is a local fixture next to this file.
+    url = check["url"] if "://" in check["url"] else (BASELINE_PATH.parent / check["url"]).as_uri()
     try:
         if mode == "heuristic":
             result = run_heuristic(url)
+        elif mode == "interaction":
+            result = run_interaction(url)
         else:
             result = run_automated(url, check.get("wcag_tags", "wcag2a,wcag2aa,wcag21a,wcag21aa"))
     except Exception as e:  # noqa: BLE001 - report, don't crash the whole suite over one check
@@ -69,6 +81,16 @@ def check_one(check: dict) -> tuple[bool, str]:
                 "The sparse-content guard itself may be broken."
             )
 
+    if "expected_rules" in check:
+        got_rules = sorted(f["rule_id"] for f in result["findings"])
+        if got_rules != sorted(check["expected_rules"]):
+            return False, f"{name}: FAIL — got rules {got_rules}, expected {sorted(check['expected_rules'])}"
+
+    if "expected_needs_review" in check:
+        got_review = sorted({f["rule_id"] for f in result["needs_review"]})
+        if got_review != sorted(check["expected_needs_review"]):
+            return False, f"{name}: FAIL — needs_review was {got_review}, expected {check['expected_needs_review']}"
+
     if not check.get("strict", True):
         note = f" (content_warning present: {warning[:60]}...)" if warning else ""
         return True, f"{name}: OK (smoke test) — {count} findings, no script error{note}"
@@ -87,7 +109,7 @@ def check_one(check: dict) -> tuple[bool, str]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--heuristic-only", action="store_true",
-                         help="Skip automated (Playwright/axe) checks — useful if browsers aren't installed.")
+                         help="Skip the browser-based checks — useful if browsers aren't installed.")
     args = parser.parse_args()
 
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
@@ -96,8 +118,9 @@ def main():
         checks = [c for c in checks if c["mode"] == "heuristic"]
 
     all_strict_passed = True
-    for check in checks:
-        passed, message = check_one(check)
+    with ThreadPoolExecutor(max_workers=4) as pool:  # checks are independent
+        results = list(pool.map(check_one, checks))
+    for check, (passed, message) in zip(checks, results):
         print(message)
         if check.get("strict", True) and not passed:
             all_strict_passed = False

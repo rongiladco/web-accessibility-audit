@@ -2,7 +2,10 @@
 // Automated accessibility audit for one URL: headless Chromium (Playwright) + axe-core.
 //
 // Usage:
-//   node run_axe_audit.mjs <url> <comma-separated-axe-tags> [outfile]
+//   node run_axe_audit.mjs <url> <comma-separated-axe-tags> [outfile] [--viewport=390x844]
+//
+// Default viewport is 1280x720. Run a second time with a phone-sized --viewport: menus,
+// stacked layouts and text over images are different elements in a different place there.
 //
 // Tags come from references/wcag-tags.md — pass whatever tag set matches the
 // WCAG version/level the user asked for. If outfile is omitted, JSON goes to stdout.
@@ -15,6 +18,7 @@
 //       "wcag_criteria": [{number, title, level, url}, ...],
 //       "description", "help", "help_url", "target", "html_snippet" }
 //   ],
+//   "needs_review": [ same shape + "reason" ]  — axe could not decide; NOT a pass, see SKILL.md §4
 //   "error": null | "why automated mode failed for this URL",
 //   "content_warning": absent | "the rendered page looked suspiciously sparse — see below"
 // }
@@ -45,6 +49,16 @@ function tagsToCriteria(tags) {
   return out;
 }
 
+// axe puts a check it could not decide in `incomplete`, not `violations`. The common case is
+// text over a gradient, an image or an overlapping layer, where axe has no single background
+// color to compare against. Dropping these makes an undecided page read as a clean one.
+function normalizeIncomplete(v) {
+  return normalizeViolation(v).map((f, i) => ({
+    ...f,
+    reason: [...v.nodes[i].any, ...v.nodes[i].all, ...v.nodes[i].none].map((c) => c.message).join(' ') || null,
+  }));
+}
+
 function normalizeViolation(v) {
   const criteria = tagsToCriteria(v.tags || []);
   // A rule can map to more than one SC; report the first as primary, keep the rest visible.
@@ -66,9 +80,16 @@ function normalizeViolation(v) {
 }
 
 async function main() {
-  const [, , url, tagsArg, outfile] = process.argv;
+  const args = process.argv.slice(2);
+  const [url, tagsArg, outfile] = args.filter((a) => !a.startsWith('--'));
+  const vp = /^--viewport=(\d+)x(\d+)$/.exec(args.find((a) => a.startsWith('--')) || '');
+  if (args.some((a) => a.startsWith('--')) && !vp) {
+    console.error('Unknown option. Only --viewport=<width>x<height> is supported.');
+    process.exit(1);
+  }
+  const viewport = vp ? { width: +vp[1], height: +vp[2] } : { width: 1280, height: 720 };
   if (!url) {
-    console.error('Usage: node run_axe_audit.mjs <url> <comma-separated-axe-tags> [outfile]');
+    console.error('Usage: node run_axe_audit.mjs <url> <comma-separated-axe-tags> [outfile] [--viewport=390x844]');
     process.exit(1);
   }
   const tags = (tagsArg || 'wcag2a,wcag2aa,wcag21a,wcag21aa')
@@ -77,14 +98,14 @@ async function main() {
     .filter(Boolean);
 
   let browser;
-  let result = { url, method: 'automated', tags_used: tags, findings: [], error: null };
+  let result = { url, method: 'automated', tags_used: tags, viewport, findings: [], needs_review: [], error: null };
 
   try {
     browser = await chromium.launch();
     // @axe-core/playwright requires a page created from an explicit context — a page from
     // browser.newPage() directly fails with "Please use browser.newContext()" (confirmed
     // against @axe-core/playwright ^4.10.0's own README example, not a guess).
-    const context = await browser.newContext();
+    const context = await browser.newContext({ viewport });
     const page = await context.newPage();
     try {
       await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
@@ -138,6 +159,7 @@ async function main() {
 
     const axeResults = await new AxeBuilder({ page }).withTags(tags).analyze();
     result.findings = axeResults.violations.flatMap(normalizeViolation);
+    result.needs_review = axeResults.incomplete.flatMap(normalizeIncomplete);
   } catch (err) {
     result.error = String(err && err.message ? err.message : err);
   } finally {

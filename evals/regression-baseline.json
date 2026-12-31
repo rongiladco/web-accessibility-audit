@@ -52,6 +52,41 @@
       "strict": false,
       "expect_content_warning": false,
       "note": "Same URL as above, opposite expectation — automated mode renders the real app in a browser, so it should NOT be flagged as sparse. Pairs with the heuristic check to guard both sides of the SPA blind spot."
+    },
+    {
+      "name": "interaction-bad-fixture",
+      "mode": "interaction",
+      "url": "fixtures/interaction-bad.html",
+      "strict": true,
+      "expected_count": 5,
+      "expected_rules": [
+        "focus-obscured",
+        "focus-visible",
+        "reflow",
+        "skip-link-target",
+        "text-spacing-clipped"
+      ],
+      "note": "Local page built so that each of these checks fails exactly once."
+    },
+    {
+      "name": "interaction-good-fixture",
+      "mode": "interaction",
+      "url": "fixtures/interaction-good.html",
+      "strict": true,
+      "expected_count": 0,
+      "expected_rules": [],
+      "note": "Local page with none of those problems: guards against false alarms."
+    },
+    {
+      "name": "gradient-text-needs-review",
+      "mode": "automated",
+      "url": "fixtures/interaction-good.html",
+      "strict": true,
+      "expected_count": 0,
+      "expected_needs_review": [
+        "color-contrast"
+      ],
+      "note": "White text on a gradient: axe cannot decide, so it must show up in needs_review instead of vanishing."
     }
   ]
 }
